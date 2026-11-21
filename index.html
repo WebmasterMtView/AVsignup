@@ -19,6 +19,7 @@
   button { font-size:16px; font-weight:600; border:0; border-radius:8px; padding:12px 16px; cursor:pointer; }
   .primary { background:var(--navy); color:#fff; width:100%; margin-top:16px; }
   .take { background:var(--blue); color:#fff; padding:9px 14px; }
+  .add { background:#fff; color:var(--blue); border:1px solid #9cc0d2; padding:9px 14px; }
   .drop { background:#fff; color:#a33; border:1px solid #e3b7b7; padding:9px 14px; }
   .link { background:none; color:#fff; text-decoration:underline; padding:0; font-weight:500; font-size:14px; }
   button:disabled { opacity:.5; cursor:default; }
@@ -29,6 +30,7 @@
   .week h2 { margin:0; font-size:18px; }
   .special { background:#fff4d6; border-left:4px solid #e0a800; border-radius:6px; padding:8px 10px; margin-top:8px; font-size:14px; color:#5c4300; }
   .special b { display:block; font-size:15px; }
+  .locked { background:#eef1f6; border-left:4px solid #6b7a90; border-radius:6px; padding:8px 10px; margin-top:8px; font-size:14px; color:#2f3a4a; font-weight:600; }
   .noav { display:inline-block; background:#eceff3; color:#4a5563; border-radius:999px; padding:3px 10px; font-size:13px; font-weight:600; margin-top:6px; }
   .week.off { opacity:.75; }
   .badge { display:inline-block; background:var(--warn); color:#7a5600; border-radius:999px; padding:3px 10px; font-size:13px; font-weight:600; margin-top:6px; }
@@ -40,7 +42,7 @@
   .weeknote .nbody.empty { color:#8a94a3; font-style:italic; }
   .editnotes { background:none; color:var(--blue); padding:2px 0; font-size:13px; font-weight:600; text-decoration:underline; }
   .weeknote textarea { width:100%; font-size:16px; font-family:inherit; padding:10px; border:1px solid #b9c3cf; border-radius:8px; min-height:84px; margin-top:4px; background:#fff; }
-  .weeknote .row { display:flex; gap:8px; margin-top:8px; }
+  .weeknote .row, .picker .row { display:flex; gap:8px; margin-top:8px; }
   .cancel { background:#fff; color:var(--ink); border:1px solid #b9c3cf; padding:9px 14px; }
   .slot { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:11px 0; border-top:1px solid var(--line); }
   .slot:first-of-type { border-top:0; }
@@ -51,6 +53,9 @@
   .slot.fri { background:#eaf2fb; margin:0 -16px; padding:11px 16px; border-top:0; }
   .slot.mine.fri { background:#f2faf4; }   /* your own Friday Setup: lighter green than Sabbath jobs */
   .slot.mine .who { color:var(--mineInk); font-weight:600; }
+  .btns { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
+  .picker { background:#f3f7fa; border-radius:8px; padding:10px; margin:0 0 10px; }
+  .picker select { font-size:16px; padding:10px; }
   .slots { margin-top:10px; }
   .topbar { display:flex; justify-content:space-between; align-items:center; margin-top:8px; }
   ul.mylist { margin:8px 0 0; padding-left:20px; }
@@ -165,9 +170,47 @@
     api(fn === 'signUp' ? 'signup' : 'withdraw', { name: state.name, date: week, role: role }).then(render).catch(fail);
   }
 
+  // Leads Only weeks: a Production Lead adds or removes someone else.
+  function leadAct(action, week, role, who) {
+    setBusy(true);
+    api(action, { name: state.name, date: week, role: role, who: who }).then(render).catch(fail);
+  }
+
   function submitNotes(week, text) {
     setBusy(true);
     api('notes', { name: state.name, date: week, notes: text }).then(render).catch(fail);
+  }
+
+  // Two taps to remove (first tap arms the button for 4 seconds).
+  function twoTap(btn, label, armedLabel, run) {
+    btn.textContent = label;
+    btn.onclick = function () {
+      if (btn.dataset.armed) return run();
+      btn.dataset.armed = '1'; btn.textContent = armedLabel;
+      setTimeout(function () { delete btn.dataset.armed; btn.textContent = label; }, 4000);
+    };
+  }
+
+  // The "Add someone" picker under a role (leads only). Lists people on the AV Roster for that role.
+  function openPicker(row, w, s) {
+    var next = row.nextSibling;
+    if (next && next.className === 'picker') { next.parentNode.removeChild(next); return; }
+    var box = document.createElement('div'); box.className = 'picker';
+    if (!s.choices.length) {
+      box.textContent = 'Nobody else is on the AV Roster for ' + s.label + '.';
+    } else {
+      var sel = document.createElement('select');
+      var first = document.createElement('option'); first.value = ''; first.textContent = 'Add who to ' + s.label + '?'; sel.appendChild(first);
+      s.choices.forEach(function (n) { var o = document.createElement('option'); o.value = n; o.textContent = n; sel.appendChild(o); });
+      var r = document.createElement('div'); r.className = 'row';
+      var ok = document.createElement('button'); ok.className = 'take'; ok.textContent = 'Add';
+      var cancel = document.createElement('button'); cancel.className = 'cancel'; cancel.textContent = 'Cancel';
+      ok.onclick = function () { if (!sel.value) return message('Pick a name first.', 'err'); leadAct('assign', w.key, s.key, sel.value); };
+      cancel.onclick = function () { box.parentNode.removeChild(box); };
+      r.appendChild(ok); r.appendChild(cancel);
+      box.appendChild(sel); box.appendChild(r);
+    }
+    row.parentNode.insertBefore(box, row.nextSibling);
   }
 
   // The grey Notes box for a week. Production Leads get an Edit/Add link inside it (saves into the Notes column).
@@ -232,7 +275,12 @@
       } else if (w.event) {
         var sp = document.createElement('div'); sp.className = 'special';
         var sb = document.createElement('b'); sb.textContent = '⭐ ' + w.event; sp.appendChild(sb);
-        sp.appendChild(document.createTextNode(view.specialNote)); card.appendChild(sp);
+        sp.appendChild(document.createTextNode(w.leadsOnly ? '' : view.specialNote)); card.appendChild(sp);
+      }
+      if (w.leadsOnly) {
+        var lk = document.createElement('div'); lk.className = 'locked';
+        lk.textContent = '🔒 ' + (view.isLead ? 'Leads only this week – use “Add someone” to fill the team.' : view.leadsOnlyNote);
+        card.appendChild(lk);
       }
       if (w.notes || view.canEditNotes) card.appendChild(notesBox(w, view.canEditNotes));
       var slots = document.createElement('div'); slots.className = 'slots';
@@ -243,23 +291,36 @@
           var row = document.createElement('div'); row.className = 'slot' + (s.mine ? ' mine' : '') + (s.day === 'fri' ? ' fri' : '');
           var left = document.createElement('div');
           var r = document.createElement('div'); r.className = 'role'; r.textContent = s.label;
-          var who = document.createElement('div'); who.className = 'who' + (!s.who ? ' open' : '');
-          who.textContent = s.who ? s.who : (s.qualified && !w.noAV ? 'Open' : (w.noAV ? 'Not needed' : 'Assigned by the AV team'));
-          if (!s.who && !(s.qualified && !w.noAV)) who.className = 'who';
+          var who = document.createElement('div');
+          var openForMe = (s.qualified || s.canAssign) && !w.noAV;
+          who.className = 'who' + (!s.who && openForMe ? ' open' : '');
+          who.textContent = s.who ? s.who
+            : (openForMe ? 'Open'
+            : (w.noAV ? 'Not needed' : (s.locked ? 'Filled by the Production Lead' : 'Assigned by the AV team')));
           left.appendChild(r); left.appendChild(who); row.appendChild(left);
+          var btns = document.createElement('div'); btns.className = 'btns';
           if (s.mine) {
-            var d = document.createElement('button'); d.className = 'drop'; d.textContent = 'Remove me';
-            d.onclick = function () {
-              if (d.dataset.armed) return act('withdraw', w.key, s.key);
-              d.dataset.armed = '1'; d.textContent = 'Tap again to remove';
-              setTimeout(function () { delete d.dataset.armed; d.textContent = 'Remove me'; }, 4000);
-            };
-            row.appendChild(d);
-          } else if (s.canTake) {
-            var t = document.createElement('button'); t.className = 'take'; t.textContent = 'Sign up';
-            t.onclick = function () { act('signUp', w.key, s.key); };
-            row.appendChild(t);
+            var d = document.createElement('button'); d.className = 'drop';
+            twoTap(d, 'Remove me', 'Tap again to remove', function () { act('withdraw', w.key, s.key); });
+            btns.appendChild(d);
+          } else {
+            if (s.canTake) {
+              var t = document.createElement('button'); t.className = 'take'; t.textContent = 'Sign up';
+              t.onclick = function () { act('signUp', w.key, s.key); };
+              btns.appendChild(t);
+            }
+            if (s.canUnassign) {
+              var u = document.createElement('button'); u.className = 'drop';
+              twoTap(u, 'Remove', 'Tap again to remove', function () { leadAct('unassign', w.key, s.key, s.canUnassign); });
+              btns.appendChild(u);
+            }
           }
+          if (s.canAssign) {
+            var a = document.createElement('button'); a.className = 'add'; a.textContent = 'Add someone';
+            a.onclick = function () { openPicker(row, w, s); };
+            btns.appendChild(a);
+          }
+          if (btns.childNodes.length) row.appendChild(btns);
           slots.appendChild(row);
         });
       }
