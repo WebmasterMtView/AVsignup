@@ -279,7 +279,7 @@
       }
       if (w.leadsOnly) {
         var lk = document.createElement('div'); lk.className = 'locked';
-        lk.textContent = '🔒 ' + (view.isLead ? 'Leads only this week – use “Add someone” to fill the team.' : view.leadsOnlyNote);
+        lk.textContent = '🔒 ' + (view.isLead ? (view.leadsOnlyLeadNote || 'AV team manages the assignments this week – use “Add someone” to fill the team.') : view.leadsOnlyNote);
         card.appendChild(lk);
       }
       if (w.notes || view.canEditNotes) card.appendChild(notesBox(w, view.canEditNotes));
@@ -296,7 +296,7 @@
           who.className = 'who' + (!s.who && openForMe ? ' open' : '');
           who.textContent = s.who ? s.who
             : (openForMe ? 'Open'
-            : (w.noAV ? 'Not needed' : (s.locked ? 'Filled by the Production Lead' : 'Assigned by the AV team')));
+            : (w.noAV ? 'Not needed' : 'Assigned by the AV team'));
           left.appendChild(r); left.appendChild(who); row.appendChild(left);
           var btns = document.createElement('div'); btns.className = 'btns';
           if (s.mine) {
